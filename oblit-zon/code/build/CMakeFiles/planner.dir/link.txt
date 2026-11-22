@@ -1,0 +1,2 @@
+/usr/bin/ar qc libplanner.a CMakeFiles/planner.dir/grid.cpp.o CMakeFiles/planner.dir/pathfinding.cpp.o CMakeFiles/planner.dir/route.cpp.o
+/usr/bin/ranlib libplanner.a

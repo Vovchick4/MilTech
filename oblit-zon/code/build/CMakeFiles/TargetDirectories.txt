@@ -1,0 +1,5 @@
+/mnt/d/oblit-zon/code/build/CMakeFiles/planner.dir
+/mnt/d/oblit-zon/code/build/CMakeFiles/plan.dir
+/mnt/d/oblit-zon/code/build/CMakeFiles/tests.dir
+/mnt/d/oblit-zon/code/build/CMakeFiles/edit_cache.dir
+/mnt/d/oblit-zon/code/build/CMakeFiles/rebuild_cache.dir
