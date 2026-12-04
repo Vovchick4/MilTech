@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Обліт заборонених зон</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: одна колонка тексту (~70ch) + повноширинні «стенди» з SVG-картою; стенди діляться картами між собою */
+:root {
+  --bg: #f5f6f2; --surface: #ffffff; --surface-2: #eceee6; --fg: #1a2027; --muted: #5b6671; --line: #d6dad0;
+  --accent: #0f7b73; --accent-soft: #d4ece8;
+  --warn: #c98a12; --warn-soft: #f6e8c3;
+  --bad: #b23a3a; --bad-soft: #f2d9d9;
+  --zone: #8a3b3b; --zone-soft: #e3c2c2; --buf: #efdba4; --visited: #cfe7e3; --cur: #f3c86b;
+  --font-display: "Unbounded", "IBM Plex Sans", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #151a1e; --surface: #1d2328; --surface-2: #262d33; --fg: #e9ecea; --muted: #9aa5ad; --line: #343c43;
+    --accent: #3fb8ad; --accent-soft: #163f3b; --warn: #e2a93a; --warn-soft: #3f3214; --bad: #e06767; --bad-soft: #432020;
+    --zone: #c25a5a; --zone-soft: #4a2626; --buf: #4a3d1c; --visited: #1e4a45; --cur: #8a6a1e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #151a1e; --surface: #1d2328; --surface-2: #262d33; --fg: #e9ecea; --muted: #9aa5ad; --line: #343c43;
+  --accent: #3fb8ad; --accent-soft: #163f3b; --warn: #e2a93a; --warn-soft: #3f3214; --bad: #e06767; --bad-soft: #432020;
+  --zone: #c25a5a; --zone-soft: #4a2626; --buf: #4a3d1c; --visited: #1e4a45; --cur: #8a6a1e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 17px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 4rem; }
+main { max-width: 72ch; margin: 0 auto; }
+header.top { padding-block: 2.5rem 1.5rem; border-bottom: 1px solid var(--line); margin-bottom: 2rem; }
+.eyebrow { font-family: var(--font-mono); font-size: .78rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(1.6rem, 4.5vw, 2.3rem); line-height: 1.15; margin: .4rem 0 .8rem; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-weight: 500; font-size: 1.3rem; line-height: 1.25; margin: 3rem 0 .8rem; text-wrap: balance; }
+h2 .n { color: var(--accent); font-family: var(--font-mono); font-size: .8rem; display: block; letter-spacing: .08em; text-transform: uppercase; margin-bottom: .3rem; }
+h3 { font-size: 1.05rem; font-weight: 600; margin: 1.8rem 0 .5rem; }
+p { margin: 0 0 1rem; }
+a { color: var(--accent); }
+strong { font-weight: 600; }
+code, kbd { font-family: var(--font-mono); font-size: .9em; background: var(--surface-2); padding: .1em .35em; border-radius: 4px; }
+pre { font-family: var(--font-mono); font-size: .82rem; line-height: 1.45; background: var(--surface-2); border-radius: 8px; padding: .8rem 1rem; overflow-x: auto; margin: 0 0 1rem; }
+pre code { background: none; padding: 0; font-size: inherit; }
+.callout { background: var(--accent-soft); border-radius: 8px; padding: 1rem 1.2rem; margin: 1.2rem 0; }
+.callout.warn { background: var(--warn-soft); }
+.callout p:last-child { margin-bottom: 0; }
+.pipeline { font-family: var(--font-mono); font-size: .8rem; line-height: 1.5; display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .5rem; margin: 1.2rem 0; }
+.pipeline div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .7rem; min-width: 0; }
+.pipeline b { display: block; font-family: var(--font-body); font-size: .85rem; color: var(--accent); margin-bottom: .2rem; }
+
+.stand { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.1rem 1.2rem 1.2rem; margin: 1.4rem 0 1.8rem; min-width: 0; }
+.stand-head { display: flex; align-items: baseline; gap: .8rem; flex-wrap: wrap; margin-bottom: .8rem; }
+.stand-head .tag { font-family: var(--font-mono); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: .1rem .55rem; }
+.stand-head .title { font-weight: 600; }
+.hint { font-size: .9rem; color: var(--muted); margin: 0 0 .5rem; }
+.controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
+button, select { font: inherit; font-size: .92rem; font-weight: 500; color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: .4rem .85rem; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:hover { filter: brightness(1.05); }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+label.inl { display: inline-flex; gap: .4rem; align-items: center; font-size: .9rem; color: var(--muted); }
+input[type=range] { accent-color: var(--accent); width: 7rem; }
+textarea { font-family: var(--font-mono); font-size: .85rem; line-height: 1.35; width: 100%; min-height: 15rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--fg); resize: vertical; white-space: pre; }
+.log { font-family: var(--font-mono); font-size: .83rem; line-height: 1.5; background: var(--surface-2); border-radius: 8px; padding: .6rem .8rem; margin-top: .8rem; min-height: 2.6rem; white-space: pre-wrap; max-height: 16rem; overflow-y: auto; }
+.log .ok { color: var(--accent); } .log .no { color: var(--bad); } .log .hi { color: var(--warn); } .log .dim { color: var(--muted); }
+.result { display: flex; gap: 1.2rem; flex-wrap: wrap; margin-top: .8rem; font-variant-numeric: tabular-nums; }
+.result .num { font-family: var(--font-display); font-size: 1.4rem; font-weight: 700; line-height: 1; }
+.result .lbl { font-size: .78rem; color: var(--muted); }
+.pill { display: inline-block; font-size: .78rem; font-weight: 600; border-radius: 999px; padding: .1rem .6rem; }
+.pill.ok { background: var(--accent-soft); color: var(--accent); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.two > * { min-width: 0; }
+@media (max-width: 640px) { .two { grid-template-columns: 1fr; } }
+
+/* SVG grid */
+.map { width: 100%; max-width: 100%; height: auto; display: block; background: var(--surface-2); border-radius: 8px; }
+.map .c-free { fill: var(--surface); } .map .c-zone { fill: var(--zone); } .map .c-buf { fill: var(--buf); }
+.map .c-visited { fill: var(--visited); } .map .c-cur { fill: var(--cur); }
+.map .c-start { fill: var(--accent); } .map .c-target { fill: var(--warn); }
+.map rect { stroke: var(--line); stroke-width: .5; }
+.map .lbl { font-family: var(--font-mono); font-size: 11px; font-weight: 600; fill: #fff; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.map .dist { font-family: var(--font-mono); font-size: 8px; fill: var(--fg); text-anchor: middle; dominant-baseline: central; pointer-events: none; opacity: .85; }
+.map .path { stroke: var(--accent); stroke-width: 3; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.map .path.alt { stroke: var(--bad); stroke-dasharray: 5 4; stroke-width: 2; }
+.map .trail { stroke: var(--warn); stroke-width: 2; fill: none; opacity: .9; }
+.map .turn { fill: var(--surface); stroke: var(--accent); stroke-width: 2; }
+.map .turn-n { font-family: var(--font-mono); font-size: 8px; fill: var(--accent); text-anchor: middle; dominant-baseline: central; font-weight: 600; }
+.map .drone { fill: var(--warn); stroke: #fff; stroke-width: 1.5; }
+.map .leg1 { stroke: var(--accent); } .map .leg2 { stroke: #5b7fc7; } .map .leg3 { stroke: #a05ca8; } .map .leg4 { stroke: #c76b2e; } .map .leg0 { stroke: var(--muted); }
+.legend { display: flex; gap: .9rem; flex-wrap: wrap; font-size: .82rem; color: var(--muted); margin-top: .5rem; }
+.legend i { display: inline-block; width: .9rem; height: .9rem; border-radius: 3px; vertical-align: -2px; margin-right: .3rem; border: 1px solid var(--line); }
+.legend i.z { background: var(--zone); } .legend i.b { background: var(--buf); } .legend i.v { background: var(--visited); } .legend i.s { background: var(--accent); } .legend i.t { background: var(--warn); }
+.wrap-x { overflow-x: auto; }
+table.plain { border-collapse: collapse; width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+table.plain th, table.plain td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.plain th { font-family: var(--font-mono); font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 500; }
+table.plain td.mono { font-family: var(--font-mono); font-size: .82rem; white-space: nowrap; }
+.queue { font-family: var(--font-mono); font-size: .8rem; color: var(--muted); margin-top: .4rem; word-break: break-word; }
+.queue b { color: var(--fg); }
+
+.quiz { display: grid; gap: 1rem; }
+.q { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; }
+.q .qt { font-weight: 600; margin-bottom: .6rem; }
+.opts { display: grid; gap: .4rem; }
+.opt { text-align: left; background: var(--surface-2); border-radius: 8px; padding: .5rem .8rem; font-weight: 400; }
+.opt[data-state="right"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.opt[data-state="wrong"] { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.fb { margin-top: .6rem; font-size: .95rem; color: var(--muted); }
+.fb:empty { display: none; }
+.score { font-family: var(--font-mono); font-size: .9rem; color: var(--muted); margin-top: .4rem; }
+.summary { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.2rem; }
+.summary p { margin: .3rem 0; padding-left: 1.2rem; text-indent: -1.2rem; }
+.summary p::before { content: "→ "; color: var(--accent); font-family: var(--font-mono); }
+@media (max-width: 520px) { body { font-size: 16px; } .stand { padding: .9rem .8rem 1rem; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+<header class="top">
+  <div class="eyebrow">Fortress · Embedded Dev C++ · Підсумковий проєкт технічного модуля</div>
+  <h1>Обліт заборонених зон</h1>
+  <p>Дрон має долетіти до цілей, <strong>жодного разу не залетівши в заборонену зону</strong>, і повернутись додому. Ти пишеш на C++ усе: читання карти, пошук шляху (BFS), перетворення клітинок у GPS-точки, політ в ArduPilot SITL і «вартового», який у польоті перевіряє, що дрон не порушив зону. Ця сторінка дає покрутити кожен крок руками ще до того, як відкриєш компілятор.</p>
+  <div class="pipeline">
+    <div><b>Урок 1</b>maps/final.txt<br>S....#####...C</div>
+    <div><b>Урок 2–3</b>BFS + буфер<br>S****+#####+..C</div>
+    <div><b>Урок 3</b>точки повороту<br>(0 м, 0 м) → (120, 0) → …</div>
+    <div><b>Урок 4–5</b>SITL<br>дрон летить, вартовий стежить</div>
+  </div>
+  <p class="hint">Повні тексти уроків, код і карти: <a href="https://github.com/Vovchick4/MilTech/tree/main/oblit-zon" target="_blank" rel="noopener">репозиторій MilTech, папка oblit-zon</a>. Реальні девайси не потрібні, тільки комп'ютер із Windows, macOS або Linux.</p>
+</header>
+
+<h2><span class="n">Урок 1</span>Карта — це сітка</h2>
+<p>Ділимо місцевість на квадрати однакового розміру. Кожен квадрат — клітинка. Верх карти = північ, право = схід, як на звичайній карті. Файл пише людина, тому в ньому <strong>будуть</strong> помилки, і <code>load_grid</code> перевіряє все: рядки однакової довжини, немає невідомих символів, рівно одна <code>S</code>, цілі не повторюються, <code>CELL</code> більше нуля. Помилка → функція повертає <code>false</code> і пише зрозумілу причину. Порівняй: «Segmentation fault» проти «рядок 7: довжина 19, а має бути 20».</p>
+
+<section class="stand" id="s-map">
+  <div class="stand-head"><span class="tag">Спробуй</span><span class="title">Редактор карти з тими самими перевірками, що в <code>load_grid</code></span></div>
+  <p class="hint"><code>S</code> дім, <code>A–Z</code> цілі, <code>#</code> зона, <code>.</code> вільно, <code>CELL 20</code> метрів на клітинку, <code>//</code> коментар. Карта з редактора з'являється у стендах нижче як «моя карта».</p>
+  <div class="controls">
+    <span class="seg" role="group" aria-label="Готові карти">
+      <button data-map="lesson" aria-pressed="true">lesson</button>
+      <button data-map="misto" aria-pressed="false">misto</button>
+      <button data-map="nemaye" aria-pressed="false">nemaye_shlyakhu</button>
+      <button data-map="final" aria-pressed="false">final</button>
+    </span>
+    <span class="hint" style="margin:0">Зіпсувати:</span>
+    <button id="break-short">вкоротити рядок</button>
+    <button id="break-s">друга S</button>
+    <button id="break-x">символ x</button>
+    <button id="break-nos">прибрати S</button>
+  </div>
+  <div class="two">
+    <textarea id="map-text" spellcheck="false" aria-label="Текст карти"></textarea>
+    <div><svg class="map" id="map-svg" aria-label="Карта"></svg><div class="log" id="map-log"></div></div>
+  </div>
+  <div class="legend"><span><i class="s"></i>S дім</span><span><i class="t"></i>ціль</span><span><i class="z"></i># зона</span></div>
+</section>
+
+<div class="callout"><p><strong>Чому <code>is_free</code> спершу перевіряє межі.</strong> <code>cells[-1][3]</code> — вихід за межі масиву: програма може впасти, а може й ні, і прочитати сміття. Це один з найнебезпечніших багів у C++. Тому спочатку <code>in_bounds</code>, і лише потім <code>cells[r][c]</code>.</p></div>
+
+<h2><span class="n">Урок 2</span>Пошук шляху: BFS, який ти вже знаєш</h2>
+<p>Той самий BFS з <code>dsa-novachky</code>, урок 8, тепер як окрема функція справжньої програми. Таблиця <code>dist</code> («скільки кроків», <code>-1</code> = ще не були), черга, хвиля від старту, 4 сусіди. Нове: <strong>ранній вихід</strong> (<code>if (cur == to) break;</code>), <strong>відновлення шляху</strong> через <code>parent</code> від цілі назад і <code>std::reverse</code>, і головне правило: <strong>немає шляху → порожній вектор → дрон не летить.</strong></p>
+
+<section class="stand" id="s-bfs">
+  <div class="stand-head"><span class="tag">Спробуй</span><span class="title">Хвиля BFS крок за кроком</span></div>
+  <div class="controls">
+    <label class="inl">Карта <select id="bfs-map"></select></label>
+    <label class="inl">Ціль <select id="bfs-target"></select></label>
+    <span class="seg" role="group" aria-label="Структура"><button id="bfs-queue" aria-pressed="true">черга</button><button id="bfs-stack" aria-pressed="false">стек (вправа 1)</button></span>
+    <span class="seg" role="group" aria-label="Сусіди"><button id="bfs-n4" aria-pressed="true">4 сусіди</button><button id="bfs-n8" aria-pressed="false">8 (вправа 3)</button></span>
+  </div>
+  <div class="controls">
+    <button class="primary" id="bfs-step">Крок →</button>
+    <button id="bfs-wave">Уся хвиля</button>
+    <button id="bfs-all">До цілі</button>
+    <button id="bfs-reset">Спочатку</button>
+  </div>
+  <svg class="map" id="bfs-svg" aria-label="Карта BFS"></svg>
+  <div class="queue" id="bfs-queue-view"></div>
+  <div class="log" id="bfs-log">Натисни «Крок»: з черги виймається одна клітинка, її сусіди отримують відстань і стають у чергу.</div>
+  <div class="result">
+    <div><div class="num" id="bfs-visited">0</div><div class="lbl">клітинок відвідано</div></div>
+    <div><div class="num" id="bfs-len">–</div><div class="lbl">кроків у шляху</div></div>
+  </div>
+  <div class="legend"><span><i class="v"></i>відвідано (число = dist)</span><span><i style="background:var(--cur)"></i>поточна</span><span><i class="z"></i>зона</span></div>
+</section>
+
+<p>Спробуй карту <code>nemaye_shlyakhu</code>: ціль оточена зонами, хвиля вичерпується, шлях порожній. Програма <strong>відмовляється летіти</strong>, а не летить навпростець. І зверни увагу на стек замість черги: хвилі більше немає, «шлях» знаходиться, але він далеко не найкоротший. Тести в <code>tests.cpp</code> саме це й ловлять за секунду.</p>
+
+<h2><span class="n">Урок 3</span>Від клітинок до GPS</h2>
+<p>BFS веде шлях впритул до зони, а справжній дрон від вітру чи неточного GPS відхиляється на кілька метрів. Тому <code>add_buffer</code> позначає <code>+</code> усі клітинки на відстані до <code>margin</code> від зон, а <code>is_free</code> вважає їх забороненими. Сам BFS не змінився, змінилась карта. Далі <code>keep_turns</code> лишає тільки клітинки, де змінюється напрямок (кожна точка — це гальмування і розгін), а <code>cell_offset</code> переводить клітинку в метри від дому: північ = <code>(start.row − row) · cell_m</code>, схід = <code>(col − start.col) · cell_m</code>. Метри → GPS: градус широти ≈ 111 320 м скрізь, градус довготи коротшає з <code>cos(lat)</code>.</p>
+
+<section class="stand" id="s-route">
+  <div class="stand-head"><span class="tag">Спробуй</span><span class="title">Буфер, повороти й координати</span></div>
+  <div class="controls">
+    <label class="inl">Карта <select id="rt-map"></select></label>
+    <label class="inl">Ціль <select id="rt-target"></select></label>
+    <label class="inl">Буфер <input type="range" id="rt-buf" min="0" max="3" value="1"> <strong id="rt-buf-val">1</strong></label>
+    <label class="inl">Дім <select id="rt-home"><option value="-35.3633,149.1652">SITL, Канберра</option><option value="50.4501,30.5234">Київ</option><option value="60.1699,24.9384">Гельсінкі</option></select></label>
+  </div>
+  <svg class="map" id="rt-svg" aria-label="Карта з буфером і маршрутом"></svg>
+  <div class="result">
+    <div><div class="num" id="rt-steps">–</div><div class="lbl">кроків BFS</div></div>
+    <div><div class="num" id="rt-points">–</div><div class="lbl">точок для дрона</div></div>
+    <div><div class="num" id="rt-len">–</div><div class="lbl">маршрут, м</div></div>
+    <div><div class="num" id="rt-straight">–</div><div class="lbl">навпростець, м</div></div>
+    <div><div class="num" id="rt-time">–</div><div class="lbl">≈ час, 10 м/с + 3 с/поворот</div></div>
+  </div>
+  <div class="wrap-x"><table class="plain" id="rt-table"></table></div>
+  <div class="legend"><span><i class="b"></i>+ буфер</span><span><i class="z"></i># зона</span><span><i class="s"></i>точка повороту</span></div>
+</section>
+
+<div class="callout warn"><p><strong>Скільки буфера?</strong> Постав 2 на карті <code>misto</code>: щільні зони «закриваються», і шляху немає. У реальних задачах буфер рахують з точності GPS, вітру і швидкості дрона, а не «на око».</p></div>
+
+<h2><span class="n">Урок 4</span>Політ і вартовий</h2>
+<p>Карта, буфер, BFS — усе <strong>до</strong> підключення до дрона. Немає плану, немає зльоту. А під час польоту працює <strong>вартовий</strong>: раз на секунду він бере GPS дрона, переводить у клітинку (<code>geo_to_cell</code>) і дивиться, де дрон <strong>справді</strong> був. Він не довіряє плану, бо план і реальність — різні речі: вітер, промах повз точку, баг у перетворенні координат. Той самий принцип, що в авіації: система, яка робить, і система, яка перевіряє, окремі.</p>
+
+<section class="stand" id="s-fly">
+  <div class="stand-head"><span class="tag">Спробуй</span><span class="title">Симуляція польоту з вітром</span></div>
+  <div class="controls">
+    <label class="inl">Карта <select id="fl-map"></select></label>
+    <label class="inl">Ціль <select id="fl-target"></select></label>
+    <label class="inl">Буфер <input type="range" id="fl-buf" min="0" max="2" value="1" style="width:4rem"> <strong id="fl-buf-val">1</strong></label>
+    <label class="inl">Знос вітром <input type="range" id="fl-wind" min="0" max="40" value="0"> <strong id="fl-wind-val">0</strong> м</label>
+  </div>
+  <div class="controls">
+    <span class="seg" role="group" aria-label="Повернення"><button id="fl-back" aria-pressed="true">додому тим самим шляхом</button><button id="fl-rtl" aria-pressed="false">додому через RTL (вправа)</button></span>
+    <button class="primary" id="fl-start">Злетіти</button>
+    <button id="fl-stop">Стоп</button>
+    <label class="inl">×<select id="fl-speed"><option>1</option><option selected>4</option><option>10</option></select></label>
+  </div>
+  <svg class="map" id="fl-svg" aria-label="Політ"></svg>
+  <div class="log" id="fl-log">Натисни «Злетіти». Жовта лінія — куди дрон летів насправді.</div>
+  <div class="result">
+    <div><div class="num" id="fl-zone">0</div><div class="lbl">с у зоні</div></div>
+    <div><div class="num" id="fl-bufs">0</div><div class="lbl">с у буфері</div></div>
+    <div><div class="num" id="fl-out">0</div><div class="lbl">с за межами карти</div></div>
+    <div><span class="pill" id="fl-verdict"></span></div>
+  </div>
+</section>
+
+<p>Постав знос 15–20 м із буфером 0: вартовий почне рахувати секунди в зоні, хоча план був чистий. Збільш буфер до 1–2, і ті самі відхилення вже не страшні. І обов'язково спробуй повернення через RTL: <code>return_to_launch()</code> в ArduPilot летить додому <strong>по прямій</strong>, а на цій карті пряма від <code>G</code> до <code>S</code> перетинає обидві зони. Тому в коді додому летять тим самим шляхом у зворотному порядку (<code>rbegin</code> / <code>rend</code>).</p>
+
+<h2><span class="n">Урок 5</span>Підсумкове: автономна місія</h2>
+<p>Карта <code>final.txt</code>: дім, три цілі <code>A</code>, <code>B</code>, <code>C</code>, кілька зон, клітинка 25 м. Програма визначає порядок облітання (щоразу найближча <strong>за BFS</strong>, не навпростець; недосяжні цілі пропускає), перед кожним перельотом перевіряє заряд (менше 35 % → нову ціль не починає, повертається), летить в обхід зон і буфера, друкує звіт у кожній цілі та повертається додому безпечним шляхом. Не RTL. Плюс бортовий Lua-скрипт, який увімкне RTL, якщо дрон відлетів від дому далі, ніж дозволено: остання лінія захисту, якщо наземна програма зависне.</p>
+
+<section class="stand" id="s-mission">
+  <div class="stand-head"><span class="tag">Спробуй</span><span class="title">Планувальник місії: порядок цілей і заряд</span></div>
+  <div class="controls">
+    <label class="inl">Карта <select id="ms-map"></select></label>
+    <label class="inl"><input type="checkbox" id="ms-block"> оточити ціль зонами (недосяжна)</label>
+  </div>
+  <div class="controls">
+    <label class="inl">Заряд на старті <input type="range" id="ms-batt" min="40" max="100" value="100"> <strong id="ms-batt-val">100</strong> %</label>
+    <label class="inl">Витрата <input type="range" id="ms-drain" min="1" max="8" value="3" style="width:4rem"> <strong id="ms-drain-val">3</strong> % на 100 м</label>
+  </div>
+  <svg class="map" id="ms-svg" aria-label="Місія"></svg>
+  <div class="log" id="ms-log"></div>
+  <div class="result">
+    <div><div class="num" id="ms-done">–</div><div class="lbl">цілей облетіли</div></div>
+    <div><div class="num" id="ms-greedy">–</div><div class="lbl">«найближча ціль», м</div></div>
+    <div><div class="num" id="ms-best">–</div><div class="lbl">найкращий порядок (перебір), м</div></div>
+    <div><div class="num" id="ms-best-order">–</div><div class="lbl">цей порядок</div></div>
+  </div>
+</section>
+
+<p>Порядок «найближча ціль» — це жадібний алгоритм з уроку 8 модуля DSA. Для 3–5 цілей можна перебрати всі порядки (<code>std::next_permutation</code>) і порівняти: іноді жадібний програє кілька сотень метрів. А зменш заряд на старті до 60 % і подивись, де місія чесно зупиниться й поверне додому безпечним шляхом.</p>
+
+<h2>Як здавати</h2>
+<p>Демонстрація з наземною станцією на екрані: повна місія і звіт вартового <code>ПОЛІТ ЧИСТИЙ</code>; гілка «мало заряду» з поверненням безпечним шляхом; повідомлення <code>LUA: dist=…</code>. Тести <code>./scripts/run.sh tests</code> усі <code>[OK]</code> плюс мінімум два свої. Своя карта з 4+ цілями, одна з них недосяжна. Код у Git окремою гілкою, коміт на кожне TODO. І усно: чому «найближча ціль» не завжди найкоротша в сумі, що б сталося з RTL на цій карті, і чим вартовий відрізняється від Lua.</p>
+
+<h2>Перевір себе</h2>
+<div class="quiz" id="quiz"></div>
+<div class="score" id="score"></div>
+
+<h2>Коротко</h2>
+<div class="summary">
+  <p>Карту читаємо з перевірками: помилка в файлі має пояснюватись, а не падати.</p>
+  <p>BFS дає найкращий шлях; немає шляху — немає польоту.</p>
+  <p>Буфер робить план безпечним за похибок, <code>keep_turns</code> робить його зручним для дрона.</p>
+  <p>Вартовий перевіряє реальний політ, Lua на борту страхує, якщо земля мовчить. План, перевірка і страховка — три окремі речі.</p>
+</div>
+</main>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const MAPS = {
+    lesson: { name: 'lesson (уроки 1–4)', text: `// Карта уроків 1–4.\n// 1 клітинка = 20 м. Верх = північ, право = схід.\nCELL 20\n........G...........\n....................\n#############.......\n#############.......\n....................\n....................\n....................\n.......#############\n.......#############\n....................\n....................\nS...................` },
+    misto: { name: 'misto', text: `// «Місто»: багато зон. 1 клітинка = 25 м.\nCELL 25\n.........................\n..####.......####........\n..####.......####....G...\n..####.......####........\n.........................\n.........................\n.......####.......####...\n.......####.......####...\n.......####.......####...\n.........................\n.........................\n..####......#######......\n..####......#######......\n.........................\nS........................` },
+    nemaye: { name: 'nemaye_shlyakhu', text: `// Ціль повністю оточена зонами — шляху немає.\nCELL 20\n..............\n.....#####....\n.....#...#....\n.....#.G.#....\n.....#...#....\n.....#####....\n..............\nS.............` },
+    final: { name: 'final (урок 5)', text: `// Підсумкове завдання: цілі A, B, C. 1 клітинка = 25 м.\nCELL 25\n..........................\n..A....#####..........C...\n.......#####..............\n.......#####....#####.....\n................#####.....\n.....######.....#####.....\n.....######...............\n.....######......####.....\n.................####..B..\n..####...........####.....\n..####....................\n..####.......#######......\n.............#######......\nS.........................` },
+  };
+  let moya = null; // карта з редактора
+
+  /* ---------- Парсер = load_grid ---------- */
+  function parseMap(text) {
+    const g = { rows: 0, cols: 0, cell: 20, cells: [], start: null, targets: {} };
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i]; const ln = i + 1;
+      if (line.endsWith('\r')) line = line.slice(0, -1);
+      if (line === '' || line.startsWith('//')) continue;
+      if (line.startsWith('CELL ')) { g.cell = Number(line.slice(5)); if (!Number.isFinite(g.cell)) return { error: `рядок ${ln}: CELL має бути числом` }; continue; }
+      if (g.cols === 0) g.cols = line.length;
+      else if (line.length !== g.cols) return { error: `рядок ${ln}: довжина ${line.length}, а має бути ${g.cols} (усі рядки карти однакової довжини)` };
+      const row = g.rows;
+      for (let c = 0; c < g.cols; c++) {
+        const ch = line[c];
+        if (ch === 'S') { if (g.start) return { error: 'на карті дві літери S, а дім може бути лише один' }; g.start = { r: row, c }; }
+        else if (ch >= 'A' && ch <= 'Z') { if (g.targets[ch]) return { error: `ціль ${ch} зустрічається двічі` }; g.targets[ch] = { r: row, c }; }
+        else if (ch !== '.' && ch !== '#') return { error: `рядок ${ln}: невідомий символ '${ch}'` };
+      }
+      g.cells.push(line.split('')); g.rows++;
+    }
+    if (g.rows === 0) return { error: 'карта порожня' };
+    if (!g.start) return { error: 'на карті немає S (точки старту)' };
+    if (!(g.cell > 0)) return { error: 'CELL має бути більше нуля' };
+    if (!Object.keys(g.targets).length) return { error: 'на карті немає жодної цілі (велика латинська літера)' };
+    return { grid: g };
+  }
+  const inB = (g, r, c) => r >= 0 && c >= 0 && r < g.rows && c < g.cols;
+  const isFree = (g, r, c) => inB(g, r, c) && g.cells[r][c] !== '#' && g.cells[r][c] !== '+';
+  function addBuffer(g, margin) {
+    const res = { ...g, cells: g.cells.map((row) => row.slice()) };
+    for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
+      if (g.cells[r][c] !== '#') continue;
+      for (let dr = -margin; dr <= margin; dr++) for (let dc = -margin; dc <= margin; dc++) {
+        const nr = r + dr, nc = c + dc; if (inB(g, nr, nc) && res.cells[nr][nc] === '.') res.cells[nr][nc] = '+';
+      }
+    }
+    return res;
+  }
+  function blockTarget(g, letter) {
+    const t = g.targets[letter]; if (!t) return g;
+    const res = { ...g, cells: g.cells.map((row) => row.slice()) };
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) { if (dr || dc) { const r = t.r + dr, c = t.c + dc; if (inB(g, r, c) && res.cells[r][c] === '.') res.cells[r][c] = '#'; } }
+    return res;
+  }
+  const DR4 = [-1, 1, 0, 0], DC4 = [0, 0, -1, 1];
+  const DR8 = [-1, 1, 0, 0, -1, -1, 1, 1], DC8 = [0, 0, -1, 1, -1, 1, -1, 1];
+  // Повна траса BFS для анімації + результат.
+  function bfsTrace(g, from, to, opts = {}) {
+    const DR = opts.n8 ? DR8 : DR4, DC = opts.n8 ? DC8 : DC4;
+    const dist = Array.from({ length: g.rows }, () => Array(g.cols).fill(-1));
+    const parent = Array.from({ length: g.rows }, () => Array(g.cols).fill(null));
+    const steps = [];
+    if (!isFree(g, from.r, from.c) || !isFree(g, to.r, to.c)) return { dist, parent, steps, path: [] };
+    const q = [from]; dist[from.r][from.c] = 0; let found = false;
+    while (q.length) {
+      const cur = opts.stack ? q.pop() : q.shift();
+      const disc = [];
+      if (cur.r === to.r && cur.c === to.c) { steps.push({ cur, disc, q: q.slice(), found: true }); found = true; break; }
+      for (let k = 0; k < DR.length; k++) {
+        const nr = cur.r + DR[k], nc = cur.c + DC[k];
+        if (isFree(g, nr, nc) && dist[nr][nc] === -1) { dist[nr][nc] = dist[cur.r][cur.c] + 1; parent[nr][nc] = cur; q.push({ r: nr, c: nc }); disc.push({ r: nr, c: nc }); }
+      }
+      steps.push({ cur, disc, q: q.slice(), found: false });
+    }
+    let path = [];
+    if (found) { for (let c = to; !(c.r === from.r && c.c === from.c); c = parent[c.r][c.c]) path.push(c); path.push(from); path.reverse(); }
+    return { dist, parent, steps, path };
+  }
+  const findPath = (g, from, to) => bfsTrace(g, from, to).path;
+  function distancesFrom(g, from) {
+    const dist = Array.from({ length: g.rows }, () => Array(g.cols).fill(-1));
+    if (!isFree(g, from.r, from.c)) return dist;
+    const q = [from]; dist[from.r][from.c] = 0; let h = 0;
+    while (h < q.length) { const cur = q[h++]; for (let k = 0; k < 4; k++) { const nr = cur.r + DR4[k], nc = cur.c + DC4[k]; if (isFree(g, nr, nc) && dist[nr][nc] === -1) { dist[nr][nc] = dist[cur.r][cur.c] + 1; q.push({ r: nr, c: nc }); } } }
+    return dist;
+  }
+  function keepTurns(path) {
+    if (path.length <= 2) return path.slice();
+    const res = [path[0]];
+    for (let i = 1; i + 1 < path.length; i++) {
+      const inR = path[i].r - path[i - 1].r, inC = path[i].c - path[i - 1].c, outR = path[i + 1].r - path[i].r, outC = path[i + 1].c - path[i].c;
+      if (inR !== outR || inC !== outC) res.push(path[i]);
+    }
+    res.push(path[path.length - 1]); return res;
+  }
+  const cellOffset = (g, cell) => ({ n: (g.start.r - cell.r) * g.cell, e: (cell.c - g.start.c) * g.cell });
+  const MPD = 111320;
+  const offsetToGeo = (home, o) => ({ lat: home.lat + o.n / MPD, lon: home.lon + o.e / (MPD * Math.cos(home.lat * Math.PI / 180)) });
+  const pathLen = (g, pts) => pts.reduce((s, p, i) => i ? s + Math.hypot(p.r - pts[i - 1].r, p.c - pts[i - 1].c) * g.cell : 0, 0);
+
+  /* ---------- Малювання ---------- */
+  const S = 22;
+  function drawGrid(svg, g, o = {}) {
+    svg.innerHTML = ''; svg.setAttribute('viewBox', `0 0 ${g.cols * S} ${g.rows * S}`);
+    const el = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+    for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) {
+      const ch = g.cells[r][c]; let cls = 'c-free';
+      if (ch === '#') cls = 'c-zone'; else if (ch === '+') cls = 'c-buf';
+      if (o.dist && o.dist[r][c] >= 0 && ch !== '#') cls = 'c-visited';
+      if (o.cur && o.cur.r === r && o.cur.c === c) cls = 'c-cur';
+      if (ch === 'S') cls = 'c-start'; else if (ch >= 'A' && ch <= 'Z') cls = 'c-target';
+      el('rect', { x: c * S, y: r * S, width: S, height: S, class: cls });
+      if (ch === 'S' || (ch >= 'A' && ch <= 'Z')) el('text', { x: c * S + S / 2, y: r * S + S / 2, class: 'lbl' }, ch);
+      else if (o.dist && o.dist[r][c] >= 0 && ch !== '#') el('text', { x: c * S + S / 2, y: r * S + S / 2, class: 'dist' }, o.dist[r][c]);
+    }
+    const pl = (pts, cls) => pts.length > 1 && el('polyline', { class: cls, points: pts.map((p) => `${p.c * S + S / 2},${p.r * S + S / 2}`).join(' ') });
+    (o.paths || []).forEach(({ pts, cls }) => pl(pts, cls));
+    if (o.path) pl(o.path, 'path');
+    if (o.alt) pl(o.alt, 'path alt');
+    if (o.trail && o.trail.length > 1) el('polyline', { class: 'trail', points: o.trail.map((p) => `${p.x},${p.y}`).join(' ') });
+    (o.turns || []).forEach((p, i) => { el('circle', { cx: p.c * S + S / 2, cy: p.r * S + S / 2, r: 6.5, class: 'turn' }); el('text', { x: p.c * S + S / 2, y: p.r * S + S / 2, class: 'turn-n' }, i); });
+    if (o.drone) el('circle', { cx: o.drone.x, cy: o.drone.y, r: 6, class: 'drone' });
+  }
+  const mapList = () => Object.assign({}, MAPS, moya ? { moya: { name: 'моя карта (з редактора)', grid: moya } } : {});
+  const getGrid = (key) => key === 'moya' ? moya : parseMap(MAPS[key].text).grid;
+  function fillMapSelect(sel, keep) {
+    const prev = keep ? sel.value : null; sel.innerHTML = '';
+    for (const [k, m] of Object.entries(mapList())) { const o = document.createElement('option'); o.value = k; o.textContent = m.name; sel.appendChild(o); }
+    if (prev && [...sel.options].some((x) => x.value === prev)) sel.value = prev;
+  }
+  function fillTargetSelect(sel, g) {
+    const prev = sel.value; sel.innerHTML = '';
+    for (const t of Object.keys(g.targets).sort()) { const o = document.createElement('option'); o.value = t; o.textContent = t; sel.appendChild(o); }
+    if (g.targets[prev]) sel.value = prev; else if (g.targets.G) sel.value = 'G';
+  }
+  const listeners = [];
+  const onMapsChanged = () => listeners.forEach((f) => f());
+
+  /* ---------- 1. Редактор ---------- */
+  const mapText = $('map-text');
+  function mapUpdate() {
+    const res = parseMap(mapText.value);
+    if (res.error) {
+      $('map-log').innerHTML = `<span class="no">load_grid: ${esc(res.error)}</span>\nФункція повернула false. Програма не летить з поганою картою.`;
+      $('map-svg').innerHTML = ''; $('map-svg').removeAttribute('viewBox');
+      return;
+    }
+    const g = res.grid; drawGrid($('map-svg'), g);
+    const zones = g.cells.flat().filter((ch) => ch === '#').length, total = g.rows * g.cols;
+    const tl = Object.entries(g.targets).map(([k, t]) => { const o = cellOffset(g, t); return `Ціль ${k}: ${o.n} м на північ, ${o.e} м на схід від дому`; }).join('\n');
+    $('map-log').innerHTML = `<span class="ok">Карта: ${g.rows} x ${g.cols} клітинок, 1 клітинка = ${g.cell} м (${g.cols * g.cell} x ${g.rows * g.cell} м)</span>\n${esc(tl)}\n<span class="dim">Зайнято зонами: ${zones} з ${total} клітинок (${(zones / total * 100).toFixed(0)} %)</span>`;
+    moya = g; onMapsChanged();
+  }
+  mapText.addEventListener('input', mapUpdate);
+  document.querySelectorAll('#s-map [data-map]').forEach((b) => { b.onclick = () => { document.querySelectorAll('#s-map [data-map]').forEach((x) => x.setAttribute('aria-pressed', x === b)); mapText.value = MAPS[b.dataset.map].text; mapUpdate(); }; });
+  const breakMap = (fn) => { const lines = mapText.value.split('\n'); fn(lines); mapText.value = lines.join('\n'); mapUpdate(); };
+  const gridLines = (lines) => lines.map((l, i) => [l, i]).filter(([l]) => l && !l.startsWith('//') && !l.startsWith('CELL'));
+  $('break-short').onclick = () => breakMap((ls) => { const gl = gridLines(ls); const [l, i] = gl[Math.min(2, gl.length - 1)]; ls[i] = l.slice(0, -1); });
+  $('break-s').onclick = () => breakMap((ls) => { const gl = gridLines(ls); const [l, i] = gl[0]; ls[i] = l.replace(/\.(?=[^.]*$)/, 'S'); });
+  $('break-x').onclick = () => breakMap((ls) => { const gl = gridLines(ls); const [l, i] = gl[1] || gl[0]; ls[i] = l.replace('.', 'x'); });
+  $('break-nos').onclick = () => breakMap((ls) => { for (let i = 0; i < ls.length; i++) if (!ls[i].startsWith('//')) ls[i] = ls[i].replace('S', '.'); });
+  mapText.value = MAPS.lesson.text; mapUpdate();
+
+  /* ---------- 2. BFS ---------- */
+  const bfsMap = $('bfs-map'), bfsTarget = $('bfs-target');
+  let bT = null, bPtr = 0, bOpts = { stack: false, n8: false }, bGrid = null, bDist = null;
+  function bfsSetup() {
+    bGrid = getGrid(bfsMap.value); fillTargetSelect(bfsTarget, bGrid);
+    bT = bfsTrace(bGrid, bGrid.start, bGrid.targets[bfsTarget.value], bOpts); bPtr = 0;
+    bDist = Array.from({ length: bGrid.rows }, () => Array(bGrid.cols).fill(-1)); bDist[bGrid.start.r][bGrid.start.c] = 0;
+    $('bfs-log').innerHTML = `Старт у клітинці (${bGrid.start.r}, ${bGrid.start.c}), dist = 0, у черзі одна клітинка. Натисни «Крок».`;
+    $('bfs-len').textContent = '–'; bfsDraw(null, [bGrid.start]);
+  }
+  function bfsDraw(cur, q) {
+    drawGrid($('bfs-svg'), bGrid, { dist: bDist, cur, path: bPtr >= bT.steps.length && bT.path.length ? bT.path : null });
+    $('bfs-visited').textContent = bDist.flat().filter((d) => d >= 0).length;
+    const name = bOpts.stack ? 'Стек' : 'Черга';
+    $('bfs-queue-view').innerHTML = `<b>${name} (${q.length}):</b> ` + (q.length ? q.slice(0, 14).map((c) => `(${c.r},${c.c})`).join(' ') + (q.length > 14 ? ' …' : '') : 'порожня');
+  }
+  function bfsStep() {
+    if (bPtr >= bT.steps.length) return false;
+    const st = bT.steps[bPtr++];
+    st.disc.forEach((c) => { bDist[c.r][c.c] = bT.dist[c.r][c.c]; });
+    if (st.found) {
+      $('bfs-log').innerHTML = `<span class="ok">Вийняли ціль з черги: dist = ${bT.dist[st.cur.r][st.cur.c]}. break — решту карти обходити не треба.</span>\nВідновлюємо шлях від цілі назад по parent, потім std::reverse: <span class="ok">${bT.path.length - 1} кроків</span>.`;
+      $('bfs-len').textContent = bT.path.length - 1; bfsDraw(st.cur, st.q); return false;
+    }
+    $('bfs-log').innerHTML = `Вийняли (${st.cur.r},${st.cur.c}), dist = ${bT.dist[st.cur.r][st.cur.c]}. ` + (st.disc.length ? `Нові сусіди: ${st.disc.map((c) => `(${c.r},${c.c})`).join(' ')} → dist = ${bT.dist[st.cur.r][st.cur.c] + 1}, у ${bOpts.stack ? 'стек' : 'чергу'}.` : 'Нових сусідів немає.');
+    bfsDraw(st.cur, st.q);
+    if (bPtr >= bT.steps.length) { $('bfs-log').innerHTML += `\n<span class="no">${bOpts.stack ? 'Стек' : 'Черга'} порожня, а ціль не знайдено. find_path повертає порожній вектор: «До цілі не долетіти: шляху в обхід зон немає. Політ скасовано.»</span>`; return false; }
+    return true;
+  }
+  $('bfs-step').onclick = bfsStep;
+  $('bfs-wave').onclick = () => { if (bPtr >= bT.steps.length) return; const d0 = bT.dist[bT.steps[bPtr].cur.r][bT.steps[bPtr].cur.c]; while (bPtr < bT.steps.length && bT.dist[bT.steps[bPtr].cur.r][bT.steps[bPtr].cur.c] === d0) { if (!bfsStep()) break; } };
+  $('bfs-all').onclick = () => { while (bfsStep()); };
+  $('bfs-reset').onclick = bfsSetup;
+  bfsMap.onchange = bfsSetup; bfsTarget.onchange = bfsSetup;
+  $('bfs-queue').onclick = () => { bOpts.stack = false; $('bfs-queue').setAttribute('aria-pressed', 'true'); $('bfs-stack').setAttribute('aria-pressed', 'false'); bfsSetup(); };
+  $('bfs-stack').onclick = () => { bOpts.stack = true; $('bfs-queue').setAttribute('aria-pressed', 'false'); $('bfs-stack').setAttribute('aria-pressed', 'true'); bfsSetup(); };
+  $('bfs-n4').onclick = () => { bOpts.n8 = false; $('bfs-n4').setAttribute('aria-pressed', 'true'); $('bfs-n8').setAttribute('aria-pressed', 'false'); bfsSetup(); };
+  $('bfs-n8').onclick = () => { bOpts.n8 = true; $('bfs-n4').setAttribute('aria-pressed', 'false'); $('bfs-n8').setAttribute('aria-pressed', 'true'); bfsSetup(); };
+  fillMapSelect(bfsMap); listeners.push(() => { fillMapSelect(bfsMap, true); if (bfsMap.value === 'moya') bfsSetup(); }); bfsSetup();
+
+  /* ---------- 3. Маршрут ---------- */
+  const rtMap = $('rt-map'), rtTarget = $('rt-target');
+  function routeUpdate() {
+    const g0 = getGrid(rtMap.value); fillTargetSelect(rtTarget, g0);
+    const margin = Number($('rt-buf').value); $('rt-buf-val').textContent = margin;
+    const g = addBuffer(g0, margin); const target = g.targets[rtTarget.value];
+    const path = findPath(g, g.start, target); const turns = keepTurns(path);
+    const [lat, lon] = $('rt-home').value.split(',').map(Number); const home = { lat, lon };
+    drawGrid($('rt-svg'), g, { path, turns });
+    const straight = Math.hypot(target.r - g.start.r, target.c - g.start.c) * g.cell;
+    $('rt-straight').textContent = straight.toFixed(0);
+    if (!path.length) {
+      $('rt-steps').textContent = '–'; $('rt-points').textContent = '–'; $('rt-len').textContent = '–'; $('rt-time').textContent = '–';
+      $('rt-table').innerHTML = `<tr><td><span class="no" style="color:var(--bad)">До цілі не долетіти: шляху в обхід зон і буфера немає. Політ скасовано.</span> Спробуй менший буфер.</td></tr>`; return;
+    }
+    const len = pathLen(g, turns);
+    $('rt-steps').textContent = path.length - 1; $('rt-points').textContent = turns.length; $('rt-len').textContent = len.toFixed(0);
+    const sec = len / 10 + 3 * (turns.length - 2); $('rt-time').textContent = `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+    let h = '<thead><tr><th>#</th><th>клітинка</th><th>північ, м</th><th>схід, м</th><th>широта</th><th>довгота</th></tr></thead><tbody>';
+    turns.forEach((p, i) => { const o = cellOffset(g, p); const geo = offsetToGeo(home, o); h += `<tr><td>${i}</td><td class="mono">(${p.r}, ${p.c})</td><td class="mono">${o.n}</td><td class="mono">${o.e}</td><td class="mono">${geo.lat.toFixed(6)}</td><td class="mono">${geo.lon.toFixed(6)}</td></tr>`; });
+    $('rt-table').innerHTML = h + '</tbody>';
+  }
+  rtMap.onchange = routeUpdate; rtTarget.onchange = routeUpdate; $('rt-buf').oninput = routeUpdate; $('rt-home').onchange = routeUpdate;
+  fillMapSelect(rtMap); listeners.push(() => { fillMapSelect(rtMap, true); if (rtMap.value === 'moya') routeUpdate(); }); routeUpdate();
+
+  /* ---------- 4. Політ ---------- */
+  const flMap = $('fl-map'), flTarget = $('fl-target');
+  let fl = { running: false, raf: 0, rtl: false };
+  function flPrepare() {
+    const g0 = getGrid(flMap.value); fillTargetSelect(flTarget, g0);
+    const margin = Number($('fl-buf').value); $('fl-buf-val').textContent = margin;
+    const g = addBuffer(g0, margin); const target = g.targets[flTarget.value];
+    const path = findPath(g, g.start, target); const turns = keepTurns(path);
+    fl.g0 = g0; fl.g = g; fl.turns = turns; fl.path = path;
+    // точки в метрах (north, east)
+    let legs = turns.map((p) => cellOffset(g, p));
+    const back = fl.rtl ? [legs[legs.length - 1], { n: 0, e: 0 }] : legs.slice().reverse();
+    fl.route = legs.concat(back.slice(1)); fl.hoverAt = legs.length - 1;
+    const alt = fl.rtl && turns.length ? [turns[turns.length - 1], g.start] : null;
+    drawGrid($('fl-svg'), g, { path, turns, alt });
+    return path.length > 0;
+  }
+  const toPx = (g, o) => ({ x: (g.start.c + 0.5 + o.e / g.cell) * S, y: (g.start.r + 0.5 - o.n / g.cell) * S });
+  const toCell = (g, o) => ({ r: g.start.r - Math.round(o.n / g.cell), c: g.start.c + Math.round(o.e / g.cell) });
+  function flStart() {
+    flStop();
+    if (!flPrepare()) { $('fl-log').innerHTML = '<span class="no">Шляху до цілі в обхід зон немає. Політ скасовано.</span> План будується до зльоту: немає плану, немає зльоту.'; return; }
+    const g = fl.g, wind = Number($('fl-wind').value);
+    const st = { t: 0, seg: 0, pos: { ...fl.route[0] }, trail: [], zone: 0, buf: 0, out: 0, lastSec: -1, hover: 0, state: '', log: [`Злетіли на 30 м. Маршрут: ${fl.turns.length} точок, ${pathLen(g, fl.turns).toFixed(0)} м.`], done: false };
+    fl.st = st; fl.running = true;
+    $('fl-verdict').className = ''; $('fl-verdict').textContent = '';
+    let last = performance.now();
+    const frame = (now) => {
+      if (!fl.running) return;
+      const speed = Number($('fl-speed').value); let dt = Math.min(0.1, (now - last) / 1000) * speed; last = now;
+      // рух 10 м/с уздовж відрізка seg -> seg+1
+      while (dt > 0 && !st.done) {
+        if (st.seg === fl.hoverAt && st.hover < 5) { const h = Math.min(dt, 5 - st.hover); st.hover += h; st.t += h; dt -= h; if (st.hover >= 5) { st.log.push(`Ціль ${flTarget.value} досягнута! Висимо 5 секунд...`); st.log.push(fl.rtl ? '<span class="hi">RTL: летимо додому навпростець.</span>' : 'Повертаємось додому тим самим шляхом.'); } continue; }
+        const a = fl.route[st.seg], b = fl.route[st.seg + 1];
+        if (!b) { st.done = true; break; }
+        const L = Math.hypot(b.n - a.n, b.e - a.e); const step = Math.min(10 * dt, L - st.along);
+        st.along += step; st.t += step / 10; dt -= step / 10;
+        const f = L ? st.along / L : 1; const n = a.n + (b.n - a.n) * f, e = a.e + (b.e - a.e) * f;
+        // знос: перпендикулярно напрямку, плавна хвиля
+        const dn = (b.n - a.n) / (L || 1), de = (b.e - a.e) / (L || 1);
+        const w = wind * (0.7 * Math.sin(st.t * 0.9) + 0.3 * Math.sin(st.t * 2.3 + 1));
+        st.pos = { n: n + (-de) * w, e: e + dn * w };
+        if (st.along >= L - 1e-9) { st.seg++; st.along = 0; if (st.seg === fl.hoverAt && st.hover === 0) st.hover = 0; if (st.seg >= fl.route.length - 1) st.done = true; else st.log.push(`-> точка ${st.seg}/${fl.route.length - 1}`); }
+        // вартовий раз на секунду
+        const sec = Math.floor(st.t);
+        if (sec !== st.lastSec) {
+          st.lastSec = sec; const cell = toCell(g, st.pos); let s = 'ok';
+          if (!inB(g, cell.r, cell.c)) { st.out++; s = 'out'; } else if (fl.g0.cells[cell.r][cell.c] === '#') { st.zone++; s = 'zone'; } else if (g.cells[cell.r][cell.c] === '+') { st.buf++; s = 'buf'; }
+          if (s !== st.state) { st.state = s; if (s === 'zone') st.log.push(`<span class="no">${sec} с: У ЗАБОРОНЕНІЙ ЗОНІ! клітинка (${cell.r}, ${cell.c})</span>`); else if (s === 'buf') st.log.push(`<span class="hi">${sec} с: у буфері, клітинка (${cell.r}, ${cell.c})</span>`); else if (s === 'out') st.log.push(`<span class="no">${sec} с: за межами карти</span>`); }
+          st.trail.push(toPx(g, st.pos));
+        }
+      }
+      const px = toPx(g, st.pos);
+      const alt = fl.rtl ? [fl.turns[fl.turns.length - 1], g.start] : null;
+      drawGrid($('fl-svg'), g, { path: fl.path, turns: fl.turns, alt, trail: st.trail.concat([px]), drone: px });
+      $('fl-zone').textContent = st.zone; $('fl-bufs').textContent = st.buf; $('fl-out').textContent = st.out;
+      if (st.done) {
+        fl.running = false;
+        const clean = st.zone === 0 && st.out === 0;
+        st.log.push('Сіли, мотори вимкнено.'); st.log.push(`Звіт вартового: у зоні ${st.zone} с, у буфері ${st.buf} с, за межами карти ${st.out} с -> ${clean ? '<span class="ok">ПОЛІТ ЧИСТИЙ</span>' : '<span class="no">ПОРУШЕННЯ</span>'}`);
+        $('fl-verdict').className = clean ? 'pill ok' : 'pill bad'; $('fl-verdict').textContent = clean ? 'ПОЛІТ ЧИСТИЙ' : 'ПОРУШЕННЯ';
+      }
+      $('fl-log').innerHTML = st.log.slice(-9).join('\n'); $('fl-log').scrollTop = 1e6;
+      if (!st.done) fl.raf = requestAnimationFrame(frame);
+    };
+    st.along = 0; fl.raf = requestAnimationFrame(frame);
+  }
+  function flStop() { fl.running = false; cancelAnimationFrame(fl.raf); }
+  $('fl-start').onclick = flStart; $('fl-stop').onclick = () => { flStop(); if (fl.st && !fl.st.done) $('fl-log').innerHTML += '\n<span class="dim">Зупинено.</span>'; };
+  $('fl-back').onclick = () => { fl.rtl = false; $('fl-back').setAttribute('aria-pressed', 'true'); $('fl-rtl').setAttribute('aria-pressed', 'false'); flStop(); flPrepare(); };
+  $('fl-rtl').onclick = () => { fl.rtl = true; $('fl-back').setAttribute('aria-pressed', 'false'); $('fl-rtl').setAttribute('aria-pressed', 'true'); flStop(); flPrepare(); };
+  $('fl-wind').oninput = () => { $('fl-wind-val').textContent = $('fl-wind').value; };
+  flMap.onchange = () => { flStop(); flPrepare(); }; flTarget.onchange = flMap.onchange; $('fl-buf').oninput = flMap.onchange;
+  fillMapSelect(flMap); listeners.push(() => { fillMapSelect(flMap, true); if (flMap.value === 'moya' && !fl.running) flPrepare(); }); flPrepare();
+
+  /* ---------- 5. Місія ---------- */
+  const msMap = $('ms-map');
+  function permutations(arr) { if (arr.length <= 1) return [arr]; const out = []; arr.forEach((x, i) => permutations(arr.filter((_, j) => j !== i)).forEach((p) => out.push([x, ...p]))); return out; }
+  function missionUpdate() {
+    let g0 = getGrid(msMap.value);
+    const letters = Object.keys(g0.targets).sort();
+    if ($('ms-block').checked) g0 = blockTarget(g0, letters[0]);
+    const g = addBuffer(g0, 1);
+    const batt0 = Number($('ms-batt').value), drain = Number($('ms-drain').value); $('ms-batt-val').textContent = batt0; $('ms-drain-val').textContent = drain;
+    // відстані між усіма вузлами
+    const nodes = { S: g.start, ...g.targets }; const names = Object.keys(nodes); const D = {};
+    names.forEach((a) => { const d = distancesFrom(g, nodes[a]); D[a] = {}; names.forEach((b) => { D[a][b] = d[nodes[b].r] && d[nodes[b].r][nodes[b].c] >= 0 ? d[nodes[b].r][nodes[b].c] * g.cell : -1; }); });
+    // жадібний порядок + заряд
+    const log = []; let here = 'S', batt = batt0, remaining = letters.slice(), done = 0, paths = [], greedyLen = 0, legIdx = 1;
+    const unreachable = letters.filter((t) => D.S[t] < 0);
+    if (unreachable.length) log.push(`<span class="hi">Ціль ${unreachable.join(', ')} недосяжна: шляху в обхід зон немає, пропускаємо.</span>`);
+    remaining = remaining.filter((t) => D.S[t] >= 0);
+    const order = []; const tmpHere = ['S']; let cur = 'S', rem = remaining.slice();
+    while (rem.length) { let best = rem[0]; rem.forEach((t) => { if (D[cur][t] >= 0 && (D[cur][best] < 0 || D[cur][t] < D[cur][best])) best = t; }); if (D[cur][best] < 0) break; order.push(best); rem = rem.filter((t) => t !== best); cur = best; }
+    log.push(`Порядок: <span class="ok">${order.join(' ') || '—'}</span>  (щоразу найближча за BFS)`);
+    log.push(`Злетіли на 30 м. Заряд ${batt} %.`);
+    for (const t of order) {
+      if (batt < 35) { log.push(`<span class="no">Заряд ${batt.toFixed(0)}% < 35% — далі не летимо, повертаємось.</span>`); break; }
+      const len = D[here][t]; const p = findPath(g, nodes[here], nodes[t]); paths.push({ pts: p, cls: `path leg${legIdx++ % 5}` });
+      batt -= len / 100 * drain; greedyLen += len; here = t; done++;
+      log.push(`--- До цілі ${t}: ${len} м ---\nЦіль ${t}: висота 30.0 м, заряд ${Math.max(0, batt).toFixed(0)}%`);
+    }
+    const homeLen = D[here].S; const ph = findPath(g, nodes[here], g.start); paths.push({ pts: ph, cls: 'path leg0' });
+    batt -= homeLen / 100 * drain; greedyLen += homeLen;
+    log.push(`--- Додому: ${homeLen} м, безпечним шляхом (не RTL) ---\nСіли, мотори вимкнено. Заряд ${Math.max(0, batt).toFixed(0)}%.`);
+    log.push(`===== ЗВІТ =====\nЦілей облетіли: ${done} з ${letters.length}${batt < 0 ? '  <span class="no">(заряд пішов у мінус: такий політ у реальності не долетів би)</span>' : ''}`);
+    // найкращий порядок перебором (усі досяжні цілі)
+    let best = null, bestLen = Infinity;
+    if (remaining.length && remaining.length <= 6) {
+      for (const perm of permutations(remaining)) { let L = 0, c = 'S', ok = true; for (const t of perm) { if (D[c][t] < 0) { ok = false; break; } L += D[c][t]; c = t; } if (ok && D[c].S >= 0) { L += D[c].S; if (L < bestLen) { bestLen = L; best = perm; } } }
+    }
+    let greedyFull = 0; { let c = 'S'; for (const t of order) { greedyFull += D[c][t]; c = t; } greedyFull += D[c].S; }
+    drawGrid($('ms-svg'), g, { paths });
+    $('ms-log').innerHTML = log.join('\n');
+    $('ms-done').textContent = `${done} / ${letters.length}`;
+    $('ms-greedy').textContent = order.length ? greedyFull : '–';
+    $('ms-best').textContent = best ? bestLen : '–'; $('ms-best-order').textContent = best ? best.join(' ') : '–';
+    $('ms-best-order').style.color = best && bestLen < greedyFull ? 'var(--warn)' : '';
+  }
+  msMap.onchange = missionUpdate; $('ms-block').onchange = missionUpdate; $('ms-batt').oninput = missionUpdate; $('ms-drain').oninput = missionUpdate;
+  fillMapSelect(msMap); msMap.value = 'final'; listeners.push(() => { fillMapSelect(msMap, true); if (msMap.value === 'moya') missionUpdate(); }); missionUpdate();
+
+  /* ---------- Квіз ---------- */
+  const QUIZ = [
+    { q: 'Клітинка (рядок 11, стовпець 0) на карті lesson — це який кут?', o: ['Північний схід', 'Південний захід', 'Північний захід'], a: 1, fb: 'Рядок 11 найнижчий (південь), стовпець 0 найлівіший (захід). Рядки рахуються вниз, тому північ = start.row − row.' },
+    { q: 'Що поверне find_path, якщо from стоїть у зоні?', o: ['Кине виняток', 'Порожній вектор', 'Шлях з однієї клітинки'], a: 1, fb: 'На початку перевіряється grid.is_free(from). Порожній вектор означає «шляху немає», і той, хто викликав, мусить це перевірити.' },
+    { q: 'Шлях з 31 клітинки, 4 повороти. Скільки точок отримає дрон (разом зі стартом)?', o: ['4', '6', '31'], a: 1, fb: 'Старт + 4 повороти + фініш = 6. Подивись на стенд уроку 3: там саме 5 точок при 3 поворотах.' },
+    { q: 'Що станеться, якщо замінити повернення по back на action.return_to_launch()?', o: ['Нічого, RTL теж безпечний', 'Дрон полетить по прямій від G до дому, через обидві зони; вартовий це покаже', 'Дрон сяде на місці'], a: 1, fb: 'RTL в ArduPilot летить додому навпростець. Перемкни стенд уроку 4 на «через RTL» і подивись на штриховану лінію.' },
+    { q: 'Навіщо вартовий, якщо BFS уже гарантує, що шлях не проходить через зони?', o: ['Бо BFS іноді помиляється', 'BFS гарантує безпеку плану, а вартовий перевіряє реальний політ: вітер, похибки GPS, баги в координатах', 'Щоб дрон летів швидше'], a: 1, fb: 'Система, яка робить, і система, яка перевіряє, окремі. На стенді з вітром 20 м план чистий, а політ ні.' },
+  ];
+  const quizEl = $('quiz'); let answered = 0, right = 0;
+  QUIZ.forEach((item, qi) => {
+    const d = document.createElement('div'); d.className = 'q';
+    d.innerHTML = `<div class="qt">${qi + 1}. ${esc(item.q)}</div><div class="opts">${item.o.map((o, i) => `<button class="opt" data-i="${i}">${esc(o)}</button>`).join('')}</div><div class="fb"></div>`;
+    const fb = d.querySelector('.fb'); let done = false;
+    d.querySelectorAll('.opt').forEach((b) => { b.onclick = () => {
+      if (done) return; done = true; answered++;
+      const i = Number(b.dataset.i); if (i === item.a) right++;
+      d.querySelectorAll('.opt').forEach((x) => { const xi = Number(x.dataset.i); x.dataset.state = xi === item.a ? 'right' : (xi === i ? 'wrong' : ''); x.disabled = true; });
+      fb.textContent = (i === item.a ? 'Так. ' : 'Ні. ') + item.fb;
+      $('score').textContent = `Відповіли: ${answered} з ${QUIZ.length}, правильно: ${right}.`;
+    }; });
+    quizEl.appendChild(d);
+  });
+})();
+</script>
+</body>
+</html>
